@@ -502,7 +502,7 @@ document.documentElement.lang=LANG==='zh'?'zh-Hans':LANG;document.body.classList
   while((n=w.nextNode())){const v=n.nodeValue,k=v.trim();if(k&&HG.test(k)&&I18N[k]&&I18N[k][LANG])n.nodeValue=v.replace(k,I18N[k][LANG])}
   for(const e of document.querySelectorAll('[aria-label],[placeholder],[title],[alt]'))for(const a of ['aria-label','placeholder','title','alt']){const v=e.getAttribute(a);if(v&&I18N[v]&&I18N[v][LANG])e.setAttribute(a,I18N[v][LANG])}
 })();
-const VERSION='0.9.26';
+const VERSION='0.9.27';
 /* 대전 서버 주소. 웹 버전은 비어 있고(null), 앱을 만들 때 tools/build_app.py가 firebase/config.json 값으로 채움 */
 const FB={"key": "AIzaSyBd_9hw7EJLFSGkBJF-YgByUxFXADqhdTM", "url": "https://animalbox-238a5-default-rtdb.asia-southeast1.firebasedatabase.app"};
 const APPKEY=null;  /* 안드로이드 앱에만 들어감(tools/build_app.py). 앱 사용자는 자동으로 대전 멤버가 됨 */
@@ -1697,6 +1697,12 @@ async function memberEnsure(){
   if(!APPKEY)return;
   await apiP('PUT','/members/'+sess.u,{k:APPKEY,t:SV,n:nk},true);store.set('memberu',sess.u);store.set('membern',nk);
 }
+/* 폰에는 멤버라고 되어 있는데 서버 기록이 지워졌는지 확인. 지워졌으면 폰의 표시도 지움 */
+async function memberLost(){
+  if(!store.get('memberu',''))return false;
+  try{if(await apiP('GET','/members/'+sess.u))return false}catch(e){return false}
+  store.set('memberu','');store.set('membern','');return true;
+}
 let verTap=[],invBusy=false;
 $('ver').addEventListener('click',()=>{
   if(!FB||APPKEY)return;const t=Date.now();verTap=verTap.filter(x=>t-x<3000);verTap.push(t);
@@ -1958,7 +1964,16 @@ vmShow();
 let vbusy=false;
 async function vsTry(f,quiet){
   if(vbusy)return;if(netBlocked()){vmsg(netMsg());return}vbusy=true;if(!quiet)sClick();const id=++VS.id;vmsg(T('연결하는 중...'));
-  try{await login(1800000);await memberEnsure();if(id===VS.id)await f(id)}catch(e){if(id===VS.id)vmsg(netErr(e))}
+  try{await login(1800000);await memberEnsure();if(id===VS.id)await f(id)}
+  catch(e){
+    let er=e;
+    /* 거절당했는데 서버의 멤버 기록이 지워져 있으면: 앱은 다시 등록하고 한 번 더, 웹은 대전 메뉴를 닫음 */
+    if(e&&(e.status===401||e.status===403)&&await memberLost()){
+      if(APPKEY)try{await memberEnsure();if(id===VS.id)await f(id);er=null}catch(e2){er=e2}
+      else{$('v-menu').hidden=true;er=null;if(id===VS.id)vmsg(T('대전은 휴대폰 앱에서 할 수 있어요.'))}
+    }
+    if(er&&id===VS.id)vmsg(netErr(er));
+  }
   vbusy=false;
 }
 /* 방 만들기. rand면 무작위 대전 대기 목록에도 올림 */
